@@ -1,7 +1,7 @@
 import express from "express";
 import fs from "fs";
 import pino from "pino";
-import zlib from "zlib"; // ✅ Add this for compression
+import zlib from "zlib";
 import {
     makeWASocket,
     useMultiFileAuthState,
@@ -20,22 +20,14 @@ const __dirname = dirname(__filename);
 
 const router = express.Router();
 
-/* ===== SESSION GENERATOR - COMPATIBLE WITH ELEPHANTMD ===== */
+/* ===== SESSION GENERATOR ===== */
 async function generateShortSession(credsPath) {
     try {
-        // Read the creds.json file
         const credsData = fs.readFileSync(credsPath, 'utf-8');
-        
-        // ✅ COMPRESS with gzip (matching your bot's format)
         const compressed = zlib.gzipSync(credsData);
-        
-        // ✅ Encode to base64
         const base64Creds = compressed.toString('base64');
-        
-        // ✅ Use your bot's prefix
         const sessionId = `ElephantMD!`;
         
-        // Return the complete session
         return {
             sessionId: sessionId,
             encodedData: base64Creds,
@@ -89,13 +81,9 @@ router.get("/", async (req, res) => {
         sock.ev.on("connection.update", async ({ connection, lastDisconnect }) => {
             if (connection === "open") {
                 try {
-                    // Wait for creds to be saved
                     await delay(3000);
                     
-                    // Path to creds.json
                     const credsPath = join(dir, 'creds.json');
-                    
-                    // ✅ Generate session compatible with ElephantMD
                     const sessionInfo = await generateShortSession(credsPath);
                     
                     if (!sessionInfo) {
@@ -104,15 +92,30 @@ router.get("/", async (req, res) => {
 
                     const jid = jidNormalizedUser(num + "@s.whatsapp.net");
 
-                    // ✅ 1️⃣ Send the COMPLETE session (ElephantMD! + base64 compressed data)
+                    // ============================================
+                    // ✅ 1️⃣ SEND SESSION ID (ONLY ONCE)
+                    // ============================================
                     await sock.sendMessage(jid, { 
                         text: sessionInfo.completeSession
                     });
 
-                    // 2️⃣ Wait 2 seconds
-                    await delay(2000);
+                    // ============================================
+                    // ✅ 2️⃣ SEND SESSION AS FILE
+                    // ============================================
+                    const tempFile = `./session_${num}.txt`;
+                    fs.writeFileSync(tempFile, sessionInfo.completeSession);
+                    
+                    await sock.sendMessage(jid, {
+                        document: fs.readFileSync(tempFile),
+                        fileName: `session_${num}.txt`,
+                        mimetype: 'text/plain'
+                    });
+                    
+                    fs.unlinkSync(tempFile);
 
-                    // 3️⃣ Send bot info with session details
+                    // ============================================
+                    // ✅ 3️⃣ SEND WELCOME MESSAGE (WITHOUT SESSION)
+                    // ============================================
                     const fakeVCardQuoted = {
                         key: {
                             fromMe: false,
@@ -121,51 +124,51 @@ router.get("/", async (req, res) => {
                         },
                         message: {
                             contactMessage: {
-                                displayName: "🐘 ElephantMD",
+                                displayName: "Elephant-MD",
                                 vcard: `BEGIN:VCARD
 VERSION:3.0
-FN:🐘 ElephantMD
-ORG:ElephantMD Official;
-TEL;type=CELL;type=VOICE;waid=13135550002:+13135550002
+FN:🐘 Elephant-MD
+ORG:Elephant-MD Official;
+TEL;type=CELL;type=VOICE;waid=263782313021 :+263782313021
 END:VCARD`
                             }
                         }
                     };
 
-                    const caption = `
-╭─━─━─≪ • 🐘 *ELEPHANTMD* • ≫─━─━─╮
+                    const welcomeMessage = `
+╭─━─━─≪ • *ELEPHANT-MD* • ≫─━─━─╮
 │
-│ 👑 *Owner* : Your Name
-│ 🤖 *Bot* : ElephantMD
-│ ⚡ *Prefix* : .
-│ 📡 *Status* : ✅ Online
-│ 📦 *Version* : 1.0.0
+│  👋 *Welcome to ElephantMD!*
+│
+│  ✅ Your session has been generated.
+│  📱 Number: ${num}
+│  🤖 Bot: Elephant-MD
+│  ⚡ Prefix: .
+│
+│  📋 Your session has been sent as:
+│  • A text message above
+│  • A file attachment
+│
+│  💾 *How to use:*
+│  1️⃣ Save the session string
+│  2️⃣ Paste in config.js
+│  3️⃣ Start your bot
 │
 ╰─━─━─━─━─━─━─━─━─━─━─╯
-
-✅ *Session Generated!*
-
-📋 *Your Session ID:*
-\`${sessionInfo.completeSession.substring(0, 50)}...\`
-
-💾 *Save this session in your config.js:*
-\`sessionID: '${sessionInfo.completeSession}'\`
-
-⚠️ *Keep this session secret!*
                     `;
 
                     await sock.sendMessage(
                         jid,
                         {
-                            image: { url: "https://files.catbox.moe/16i1l7.jpg" },
-                            caption,
+                            image: { url: "https://files.catbox.moe/ed0968.jpg" },
+                            caption: welcomeMessage,
                             contextInfo: {
                                 mentionedJid: [jid],
                                 forwardingScore: 999,
                                 isForwarded: true,
                                 forwardedNewsletterMessageInfo: {
-                                    newsletterJid: "120363348739987203@newsletter",
-                                    newsletterName: "🐘 ElephantMD Official",
+                                    newsletterJid: "120363426745883545@newsletter",
+                                    newsletterName: "𝗜𝗖𝗢𝗡-𝗫 𝗠𝗗 𝗨𝗣𝗗𝗔𝗧𝗘𝗦",
                                     serverMessageId: 143
                                 }
                             }
@@ -173,17 +176,12 @@ END:VCARD`
                         { quoted: fakeVCardQuoted }
                     );
 
-                    // Also send the full session as a separate message for easy copying
-                    await delay(1000);
-                    await sock.sendMessage(jid, { 
-                        text: `📋 *FULL SESSION ID (Copy this)*\n\n${sessionInfo.completeSession}\n\n⚠️ Keep this secret!`
-                    });
-
-                    // 4️⃣ Cleanup
+                    // ============================================
+                    // ✅ CLEANUP
+                    // ============================================
                     await delay(2000);
                     rm(dir);
                     
-                    // Exit gracefully
                     setTimeout(() => {
                         process.exit(0);
                     }, 1000);
@@ -192,7 +190,6 @@ END:VCARD`
                     console.error("❌ Error in pairing process:", err);
                     rm(dir);
                     
-                    // Try to send error to user
                     try {
                         const jid = jidNormalizedUser(num + "@s.whatsapp.net");
                         await sock.sendMessage(jid, { 
